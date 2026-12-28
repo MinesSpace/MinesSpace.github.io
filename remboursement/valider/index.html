@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Validation d'une dépense – MINES SPACE</title>
+<link rel="icon" type="image/x-icon" href="../../assets/img/favicon.ico">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header><div class="in">
+  <img class="logo" alt="Mines Space" src="../../assets/img/logo-ms-mark.png">
+  <h1>Validation d'une dépense</h1>
+</div></header>
+<main><div class="card" id="c" aria-live="polite"><p>Chargement…</p></div></main>
+<script src="../commun.js"></script>
+<script>
+// Le numéro et le jeton sont après le # : ils ne sont pas envoyés à l'hébergeur du site.
+const p = new URLSearchParams(location.hash.slice(1)), id = p.get('v'), t = p.get('t');
+const c = document.getElementById('c');
+const info = (titre, txt) => { c.innerHTML = `<div class="info"><h2>${esc(titre)}</h2><p>${esc(txt)}</p></div>`; };
+
+(async () => {
+  let d;
+  try { d = await appeler({ action: 'lire', id, t }); } catch (e) { return info('Impossible d\'ouvrir la demande', e.message); }
+  if (d.statut !== 'En attente') return info('Déjà traitée', 'Cette demande est « ' + d.statut + ' ».');
+  c.innerHTML = `
+    <div class="hint">${esc(d.id)} · ${esc(d.equipe)}</div>
+    <div class="mt">${esc(d.montant)}</div>
+    <table>
+      <tr><td>Membre</td><td><b>${esc(d.nom)}</b></td></tr>
+      <tr><td>Type d'achat</td><td>${esc(d.categorie)}</td></tr>
+      <tr><td>Achat</td><td>${esc(d.description)}</td></tr>
+      <tr><td>Date d'achat</td><td>${esc(d.dateAchat)}</td></tr>
+    </table>
+    <p class="hint">La facture est en pièce jointe du mail.</p>
+    <label for="com">Commentaire (facultatif, envoyé au membre)</label>
+    <textarea id="com"></textarea>
+    <p class="err" id="e" role="alert"></p>
+    <div class="row"><button class="ko" id="ko">Refuser</button><button class="ok" id="ok">Valider</button></div>`;
+  const $ = x => document.getElementById(x);
+  const decider = async decision => {
+    const commentaire = $('com').value.trim();
+    if (decision === 'Refusée' && !commentaire) { $('e').textContent = 'Ajoute un commentaire pour expliquer le refus.'; return; }
+    $('e').textContent = '';
+    $('ok').disabled = $('ko').disabled = true;
+    try {
+      await appeler({ action: 'decider', id, t, decision, commentaire });
+      if (decision === 'Validée') info('Dépense validée', 'Le membre et le trésorier sont prévenus. Tu peux fermer cette page.');
+      else info('Dépense refusée', 'Le membre est prévenu. Tu peux fermer cette page.');
+    } catch (e) {
+      $('e').textContent = e.message;
+      $('ok').disabled = $('ko').disabled = false;
+    }
+  };
+  $('ok').onclick = () => decider('Validée');
+  $('ko').onclick = () => decider('Refusée');
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Remboursement – MINES SPACE</title>
+<link rel="icon" type="image/x-icon" href="../assets/img/favicon.ico">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="in">
+  <img class="logo" alt="Mines Space" src="../assets/img/logo-ms-mark.png">
+  <div>
+    <h1>Remboursement Mines Space</h1>
+    <p>Déclare une dépense faite pour ton équipe. Ton chef d'équipe la valide, puis le trésorier te rembourse.</p>
+  </div>
+</div></header>
+<main>
+<form id="form" novalidate>
+  <div id="msg" class="msg" role="alert" hidden></div>
+
+  <div class="card">
+    <h2>Toi</h2>
+    <div class="row">
+      <div><label for="prenom">Prénom</label><input id="prenom" autocomplete="given-name"></div>
+      <div><label for="nom">Nom</label><input id="nom" autocomplete="family-name"></div>
+    </div>
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="email" inputmode="email">
+    <div class="hint">Tu recevras les confirmations ici.</div>
+    <label for="equipe">Équipe</label>
+    <select id="equipe"><option value="">Chargement…</option></select>
+  </div>
+
+  <div class="card">
+    <h2>La dépense</h2>
+    <label for="categorie">Type d'achat</label>
+    <select id="categorie"><option value="">Chargement…</option></select>
+    <label for="description">Ce que tu as acheté</label>
+    <textarea id="description" placeholder="ex. 2 servomoteurs + câbles chez RS"></textarea>
+    <div class="row">
+      <div><label for="montant">Montant TTC (€)</label><input id="montant" inputmode="decimal" placeholder="0,00"></div>
+      <div><label for="dateAchat">Date d'achat</label><input id="dateAchat" type="date"></div>
+    </div>
+    <label for="fichier">Facture ou ticket</label>
+    <label class="file" id="fileBox"><span id="fileTxt">Ajouter la facture (PDF ou photo)</span>
+      <input id="fichier" type="file" accept="application/pdf,image/*">
+    </label>
+    <div class="hint">10 Mo maximum. Les photos sont compressées automatiquement.</div>
+  </div>
+
+  <div class="card">
+    <h2>Ton RIB</h2>
+    <label class="toggle"><input type="checkbox" id="ribToggle"> C'est ma première demande, ou mon RIB a changé</label>
+    <div class="hint">Sinon, on réutilise le RIB que tu as déjà donné.</div>
+    <div id="rib" hidden>
+      <label for="titulaire">Titulaire du compte</label>
+      <input id="titulaire" autocomplete="off">
+      <label for="iban">IBAN</label>
+      <input id="iban" placeholder="FR76 …" autocapitalize="characters" autocomplete="off" spellcheck="false">
+      <label for="bic">BIC (facultatif)</label>
+      <input id="bic" autocapitalize="characters" autocomplete="off" spellcheck="false">
+      <div class="lock">Ton RIB est envoyé directement à la trésorerie et stocké dans un fichier à part. Il n'est pas enregistré sur ce site.</div>
+    </div>
+  </div>
+
+  <button id="envoyer">Envoyer la demande</button>
+</form>
+
+<div id="ok" class="card info" hidden>
+  <h2>Demande envoyée</h2>
+  <p id="okTxt"></p>
+  <button class="sec" type="button" id="autre">Faire une autre demande</button>
+</div>
+
+<p class="contact">Une question ? Contacte le trésorier : <a href="mailto:minesspace.asso@gmail.com">minesspace.asso@gmail.com</a></p>
+</main>
+
+<script src="commun.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const TEXTE_FICHIER = 'Ajouter la facture (PDF ou photo)';
+let maxMo = 10, fichier = null;
+
+function erreur(t) { const m = $('msg'); m.textContent = t; m.hidden = false; m.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+function choix(liste) { return '<option value="">Choisir…</option>' + liste.map(e => `<option>${esc(e)}</option>`).join(''); }
+
+(async function init() {
+  const jour = new Date();
+  $('dateAchat').max = [jour.getFullYear(), String(jour.getMonth() + 1).padStart(2, '0'), String(jour.getDate()).padStart(2, '0')].join('-');
+  let s = {};
+  try { s = JSON.parse(localStorage.getItem('ms_membre') || '{}') || {}; } catch (e) {}
+  if (s.prenom) { $('prenom').value = s.prenom; $('nom').value = s.famille || ''; }
+  if (s.email) $('email').value = s.email;
+  try {
+    const c = await appeler({ action: 'config' });
+    maxMo = c.maxMo;
+    $('equipe').innerHTML = choix(c.equipes);
+    $('categorie').innerHTML = choix(c.categories);
+    if (c.equipes.includes(s.equipe)) $('equipe').value = s.equipe;
+  } catch (e) {
+    $('envoyer').disabled = true;
+    erreur(e.message + ' Recharge la page pour réessayer.');
+  }
+})();
+
+$('ribToggle').addEventListener('change', e => { $('rib').hidden = !e.target.checked; });
+$('autre').addEventListener('click', () => location.reload());
+
+$('fichier').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  fichier = null;
+  $('fileBox').classList.remove('has');
+  $('fileTxt').textContent = TEXTE_FICHIER;
+  if (!f) return;
+  $('fileTxt').textContent = 'Préparation…';
+  try {
+    const lu = await lireFichier(f);
+    if (lu.b64.length * 0.75 > maxMo * 1048576) throw new Error('Fichier trop lourd (' + maxMo + ' Mo max).');
+    fichier = lu;
+    $('fileTxt').textContent = f.name;
+    $('fileBox').classList.add('has');
+  } catch (err) {
+    $('fileTxt').textContent = TEXTE_FICHIER;
+    erreur(err.message || 'Impossible de lire ce fichier.');
+  }
+});
+
+async function lireFichier(f) {
+  if (/^image\/(jpeg|png|webp)$/.test(f.type) && f.size > 1.5e6) {
+    try { return await compresser(f); } catch (e) {}
+  }
+  return toB64(f, f.type || 'application/octet-stream', f.name);
+}
+function toB64(blob, type, name) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res({ nom: name, type: type, b64: String(r.result).split(',')[1] });
+    r.onerror = () => rej(new Error('Lecture du fichier impossible.'));
+    r.readAsDataURL(blob);
+  });
+}
+function compresser(f) {
+  return new Promise((res, rej) => {
+    const img = new Image(), u = URL.createObjectURL(f);
+    img.onload = () => {
+      const s = Math.min(1, 2000 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      c.toBlob(b => {
+        URL.revokeObjectURL(u);
+        if (!b) return rej(new Error('compression'));
+        toB64(b, 'image/jpeg', f.name.replace(/\.\w+$/, '') + '.jpg').then(res, rej);
+      }, 'image/jpeg', 0.85);
+    };
+    img.onerror = () => rej(new Error('compression'));
+    img.src = u;
+  });
+}
+
+function ibanOk(s) {
+  s = s.replace(/\s+/g, '').toUpperCase();
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(s)) return false;
+  let m = 0;
+  for (const ch of s.slice(4) + s.slice(0, 4)) {
+    const v = /[A-Z]/.test(ch) ? String(ch.charCodeAt(0) - 55) : ch;
+    for (const d of v) m = (m * 10 + Number(d)) % 97;
+  }
+  return m === 1;
+}
+
+$('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('msg').hidden = true;
+  // Enregistré sous la forme « FAVARD Eliott » : les mails en tirent le prénom.
+  const famille = $('nom').value.trim().toUpperCase();
+  const prenom = $('prenom').value.trim().toLowerCase().replace(/(^|[\s-])(\S)/g, (m, a, b) => a + b.toUpperCase());
+  const d = {
+    nom: famille && prenom ? famille + ' ' + prenom : '', email: $('email').value.trim(), equipe: $('equipe').value,
+    categorie: $('categorie').value, description: $('description').value.trim(),
+    montant: $('montant').value.replace(/\s/g, '').replace(',', '.'), dateAchat: $('dateAchat').value, fichier: fichier
+  };
+  if (!d.nom || !d.email || !d.equipe) return erreur('Remplis ton prénom, ton nom, ton email et ton équipe.');
+  if (!d.categorie || !d.description) return erreur("Indique le type d'achat et ce que tu as acheté.");
+  if (!(Number(d.montant) > 0)) return erreur('Indique un montant valide.');
+  if (!d.dateAchat) return erreur("Indique la date d'achat.");
+  if (!fichier) return erreur('Ajoute la facture ou le ticket.');
+  if ($('ribToggle').checked) {
+    if (!ibanOk($('iban').value)) return erreur("L'IBAN ne semble pas valide, vérifie-le.");
+    d.iban = $('iban').value; d.titulaire = $('titulaire').value.trim() || d.nom; d.bic = $('bic').value.trim();
+  }
+  const b = $('envoyer'); b.disabled = true; b.textContent = 'Envoi en cours…';
+  try {
+    const r = await appeler({ action: 'demande', demande: d });
+    try { localStorage.setItem('ms_membre', JSON.stringify({ prenom, famille, email: d.email, equipe: d.equipe })); } catch (err) {}
+    $('form').hidden = true;
+    $('okTxt').innerHTML = `Numéro <b>${esc(r.id)}</b>. Elle a été envoyée pour validation à ${esc(r.validateur)}.<br>Un mail de confirmation arrive sur ${esc(d.email)}.`;
+    $('ok').hidden = false;
+    window.scrollTo(0, 0);
+  } catch (err) {
+    b.disabled = false; b.textContent = 'Envoyer la demande';
+    if (err.message.includes('RIB_REQUIS')) {
+      $('ribToggle').checked = true; $('rib').hidden = false;
+      erreur("On n'a pas encore ton RIB : remplis la partie « Ton RIB » puis renvoie.");
+    } else if (err.message.startsWith('Pas de réponse')) {
+      erreur("Pas de réponse de la trésorerie. Si tu as reçu un mail de confirmation, ta demande est bien passée : ne la renvoie pas. Sinon, réessaie.");
+    } else erreur(err.message);
+  }
+});
+</script>
+</body>
+</html>

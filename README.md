@@ -15,6 +15,7 @@ To modify something, please create a new branch, test locally, then merge into m
 | `js/analytics.js` | Google Analytics, loaded only after cookie consent |
 | `js/flight-results.js` | Charts of the flight results pages |
 | `assets/carrousel/` | Photos of the gallery carousel (see below) |
+| `remboursement/` | Expense refund form and its approval page (French only, not linked from the site). Data goes to the association's Apps Script, see `commun.js` |
 | `outils/` | Maintenance tools |
 
 Other `fr/*.html` and `en/*.html` files are small redirects kept so that old links keep working.
